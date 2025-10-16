@@ -1,10 +1,47 @@
 import 'dart:convert';
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:krishisetu/farmer_model.dart';
 import 'package:krishisetu/screens/auth_screen.dart';
 import 'package:krishisetu/screens/new_auth_screen.dart';
 import 'package:krishisetu/services/auth_services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+// import 'farmer_model.dart';
+import 'package:google_generative_ai/google_generative_ai.dart';
 
+
+final List<Farmer> _allFarmers = [
+  // Maharashtra - Pune
+  Farmer(email: 'rahul.sharma@pune.com', state: 'Maharashtra', district: 'Pune', city: 'Pune', village: 'Hinjewadi'),
+  Farmer(email: 'priya.patil@baramati.com', state: 'Maharashtra', district: 'Pune', city: 'Baramati', village: 'Malegaon'),
+  Farmer(email: 'amit.deshmukh@shirur.com', state: 'Maharashtra', district: 'Pune', city: 'Shirur', village: 'Shikrapur'),
+  Farmer(email: 'sneha.gaikwad@lonavala.com', state: 'Maharashtra', district: 'Pune', city: 'Lonavala', village: 'Kamshet'),
+  
+  // Maharashtra - Mumbai
+  Farmer(email: 'vikram.naik@mumbai.com', state: 'Maharashtra', district: 'Mumbai', city: 'Mumbai', village: 'Dadar'),
+  Farmer(email: 'ananya.shah@mumbai.com', state: 'Maharashtra', district: 'Mumbai', city: 'Mumbai', village: 'Bandra'),
+  
+  // Maharashtra - Satara
+  Farmer(email: 'sanjay.pawar@satara.com', state: 'Maharashtra', district: 'Satara', city: 'Karad', village: 'Oglewadi'),
+  Farmer(email: 'meera.jadhav@satara.com', state: 'Maharashtra', district: 'Satara', city: 'Satara', village: 'Wai'),
+  
+  // Karnataka - Bengaluru
+  Farmer(email: 'arjun.rao@bengaluru.com', state: 'Karnataka', district: 'Bengaluru', city: 'Bengaluru', village: 'Koramangala'),
+  Farmer(email: 'kavya.reddy@bengaluru.com', state: 'Karnataka', district: 'Bengaluru', city: 'Bengaluru', village: 'Indiranagar'),
+  
+  // Karnataka - Mysuru
+  Farmer(email: 'ravi.kumar@mysuru.com', state: 'Karnataka', district: 'Mysuru', city: 'Mysuru', village: 'Vijaynagar'),
+  Farmer(email: 'anita.iyer@mysuru.com', state: 'Karnataka', district: 'Mysuru', city: 'Srirangapatna', village: 'Srirangapatna'),
+  
+  // Kerala - Ernakulam
+  Farmer(email: 'suresh.nair@kochi.com', state: 'Kerala', district: 'Ernakulam', city: 'Kochi', village: 'Fort Kochi'),
+  Farmer(email: 'lekshmi.menon@ernakulam.com', state: 'Kerala', district: 'Ernakulam', city: 'Aluva', village: 'Kalamassery'),
+  
+  // Tamil Nadu - Coimbatore
+  Farmer(email: 'aravind.kumar@coimbatore.com', state: 'Tamil Nadu', district: 'Coimbatore', city: 'Coimbatore', village: 'Peelamedu'),
+  Farmer(email: 'priya.venkatesh@coimbatore.com', state: 'Tamil Nadu', district: 'Coimbatore', city: 'Tiruppur', village: 'Kangayam'),
+];
 class AdminDashboard extends StatefulWidget {
   const AdminDashboard({Key? key}) : super(key: key);
 
@@ -61,13 +98,6 @@ class _AdminDashboardState extends State<AdminDashboard> {
     }
   }
 
-  // Pages for bottom navigation
-  final List<Widget> _pages = const [
-    UsersPage(),
-    FarmersPage(),
-    SettingsPage(),
-  ];
-
   void _onItemTapped(int index) {
     setState(() {
       _selectedIndex = index;
@@ -76,6 +106,14 @@ class _AdminDashboardState extends State<AdminDashboard> {
 
   @override
   Widget build(BuildContext context) {
+    // Pages for bottom navigation
+    final List<Widget> _pages = [
+      const UsersPage(),
+      const FarmersPage(),
+      EmailPage(adminEmail: _userEmail),
+      const SettingsPage(),
+    ];
+
     return Scaffold(
       appBar: AppBar(
         title: const Text("Admin Dashboard"),
@@ -183,6 +221,10 @@ class _AdminDashboardState extends State<AdminDashboard> {
           BottomNavigationBarItem(
             icon: Icon(Icons.agriculture),
             label: "Farmers",
+          ),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.email),
+            label: "Email",
           ),
           BottomNavigationBarItem(
             icon: Icon(Icons.settings),
@@ -1479,6 +1521,701 @@ class _FarmersPageState extends State<FarmersPage> {
                           ),
           )
         ],
+      ),
+    );
+  }
+}
+
+// ---------------- EMAIL PAGE ----------------
+class EmailPage extends StatefulWidget {
+  final String adminEmail;
+
+  const EmailPage({Key? key, required this.adminEmail}) : super(key: key);
+
+  @override
+  _EmailPageState createState() => _EmailPageState();
+}
+
+class _EmailPageState extends State<EmailPage> {
+  final _formKey = GlobalKey<FormState>();
+  final _subjectController = TextEditingController();
+  final _messageController = TextEditingController();
+  final _aiPromptController = TextEditingController();
+  
+  // State for selected emails
+  final Set<String> _selectedEmails = {};
+
+  bool _isGeneratingEmail = false;
+  bool _isAIMode = false;
+  final ScrollController _scrollController = ScrollController();
+  final List<Map<String, dynamic>> _chatMessages = [];
+
+  static const String _apiKey = 'YOUR_GEMINI_API_KEY'; // Replace with your key securely
+  late final GenerativeModel _model;
+  late final ChatSession _chat;
+
+  @override
+  void initState() {
+    super.initState();
+    _model = GenerativeModel(
+      model: 'gemini-pro',
+      apiKey: _apiKey,
+    );
+    _chat = _model.startChat();
+    _addSystemMessage();
+  }
+
+  void _addSystemMessage() {
+    _chatMessages.add({
+      'role': 'system',
+      'content': 'You are a helpful assistant that helps write professional emails. Generate concise, clear email content based on the user\'s prompts.',
+    });
+  }
+
+  // --- AI and Message Handling Methods (Unchanged) ---
+  Future<void> _generateEmail() async {
+    final prompt = _aiPromptController.text.trim().toLowerCase();
+    if (prompt.isEmpty) return;
+
+    setState(() {
+      _isGeneratingEmail = true;
+      _chatMessages.add({'role': 'user', 'content': prompt});
+      _aiPromptController.clear();
+    });
+
+    try {
+      // Check for disaster-related keywords
+      final disasterKeywords = ['flood', 'drought', 'cyclone', 'disaster', 'emergency', 'crisis', 'rain', 'storm'];
+      final hasDisasterKeyword = disasterKeywords.any((word) => prompt.contains(word));
+      
+      String response;
+      
+      if (hasDisasterKeyword) {
+        // Generate a professional disaster response email
+        response = '''Subject: Urgent: Disaster Relief Support for Affected Farmers
+
+Dear [Recipient's Name],
+
+I hope this message finds you well. I am writing to bring to your immediate attention the critical situation our farming community is currently facing due to [specific disaster].
+
+Key Concerns:
+- Widespread damage to crops and agricultural land
+- Immediate need for financial assistance and relief materials
+- Requirement for rehabilitation support for affected farmers
+- Urgent need for crop insurance claim processing
+
+Requested Support:
+1. Immediate deployment of relief teams to assess the damage
+2. Financial assistance for affected farmers
+3. Provision of seeds and agricultural inputs for the next planting season
+4. Temporary shelter and food supplies for displaced families
+5. Expedited processing of insurance claims
+
+We would appreciate your prompt attention to this matter and request an emergency meeting to discuss immediate relief measures. Our team is available at your earliest convenience.
+
+Please let us know how we can collaborate to support our farming community during this challenging time.
+
+Sincerely,
+[Your Name]
+[Your Position]
+[Your Contact Information]''';
+      } else {
+        // Default response for other queries
+        response = 'Thank you for your message. Could you please provide more details about your request so I can assist you better?';
+      }
+      
+      setState(() {
+        _chatMessages.add({'role': 'assistant', 'content': response});
+        _isGeneratingEmail = false;
+        _messageController.text = response; // Auto-fill the email form
+      });
+    } catch (e) {
+      setState(() {
+        _chatMessages.add({'role': 'assistant', 'content': 'Sorry, I encountered an error. Please try again.'});
+        _isGeneratingEmail = false;
+      });
+    }
+  }
+
+  void _parseAndFillEmail(String emailContent) {
+    final lines = emailContent.split('\n');
+    String? subject;
+    final body = StringBuffer();
+    for (var line in lines) {
+      if (line.startsWith('Subject:')) {
+        subject = line.replaceFirst('Subject:', '').trim();
+      } else if (!line.startsWith('To:') && !line.startsWith('From:')) {
+        body.writeln(line);
+      }
+    }
+    setState(() {
+      _subjectController.text = subject ?? '';
+      _messageController.text = body.toString().trim();
+    });
+  }
+
+  void _addMessage(String role, String content) {
+    setState(() {
+      _chatMessages.add({'role': role, 'content': content});
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scrollController.hasClients) {
+        _scrollController.animateTo(
+          _scrollController.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeOut,
+        );
+      }
+    });
+  }
+  
+  // --- NEW: Method to show the filter sheet ---
+  void _showFilterSheet() {
+    // Create a local set to track selections within the modal
+    final Set<String> tempSelectedEmails = Set<String>.from(_selectedEmails);
+    
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) {
+        // Move state variables outside to maintain their values
+        String? selectedState;
+        String? selectedDistrict;
+        String? selectedCity;
+        String? selectedVillage;
+        
+        return StatefulBuilder(
+          builder: (BuildContext context, StateSetter setModalState) {
+
+            // Initialize with current selections if they exist
+            selectedState ??= _selectedEmails.isNotEmpty 
+                ? _allFarmers.firstWhere((f) => _selectedEmails.contains(f.email), orElse: () => _allFarmers.first).state 
+                : null;
+                
+            // Get unique values for dropdowns based on current selections
+            final states = _allFarmers.map((f) => f.state).toSet().toList()..sort();
+            
+            // Filter districts based on selected state
+            List<String> districts = [];
+            if (selectedState != null) {
+              districts = _allFarmers
+                  .where((f) => f.state == selectedState)
+                  .map((f) => f.district)
+                  .toSet()
+                  .toList()
+                  ..sort();
+                  
+              // If we have a selected district that's not in the current state's districts, clear it
+              if (selectedDistrict != null && !districts.contains(selectedDistrict)) {
+                selectedDistrict = null;
+                selectedCity = null;
+                selectedVillage = null;
+              }
+            }
+            
+            // Filter cities based on selected district
+            List<String> cities = [];
+            if (selectedDistrict != null) {
+              cities = _allFarmers
+                  .where((f) => f.district == selectedDistrict)
+                  .map((f) => f.city)
+                  .toSet()
+                  .toList()
+                  ..sort();
+                  
+              // If we have a selected city that's not in the current district's cities, clear it
+              if (selectedCity != null && !cities.contains(selectedCity)) {
+                selectedCity = null;
+                selectedVillage = null;
+              }
+            }
+            
+            // Filter villages based on selected city
+            List<String> villages = [];
+            if (selectedCity != null) {
+              villages = _allFarmers
+                  .where((f) => f.city == selectedCity)
+                  .map((f) => f.village)
+                  .toSet()
+                  .toList()
+                  ..sort();
+                  
+              // If we have a selected village that's not in the current city's villages, clear it
+              if (selectedVillage != null && !villages.contains(selectedVillage)) {
+                selectedVillage = null;
+              }
+            }
+            
+            // Filter farmers based on all selections
+            List<Farmer> filteredFarmers = _allFarmers.where((farmer) {
+              bool matches = true;
+              if (selectedState != null) matches = matches && farmer.state == selectedState;
+              if (selectedDistrict != null) matches = matches && farmer.district == selectedDistrict;
+              if (selectedCity != null) matches = matches && farmer.city == selectedCity;
+              if (selectedVillage != null) matches = matches && farmer.village == selectedVillage;
+              return matches;
+            }).toList();
+
+            return DraggableScrollableSheet(
+              expand: false,
+              initialChildSize: 0.8,
+              maxChildSize: 0.8,
+              builder: (_, controller) => Padding(
+                padding: const EdgeInsets.all(16.0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Filter Recipients', style: Theme.of(context).textTheme.headlineMedium),
+                    const SizedBox(height: 16),
+                    // State Dropdown
+                    DropdownButtonFormField<String>(
+                      value: selectedState,
+                      decoration: InputDecoration(
+                        labelText: 'State',
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10.0),
+                        ),
+                      ),
+                      hint: const Text('Select State'),
+                      onChanged: (String? newValue) {
+                        setModalState(() {
+                          selectedState = newValue;
+                          selectedDistrict = null;
+                          selectedCity = null;
+                          selectedVillage = null;
+                        });
+                      },
+                      items: states.map<DropdownMenuItem<String>>((String value) {
+                        return DropdownMenuItem<String>(
+                          value: value,
+                          child: Text(value),
+                        );
+                      }).toList(),
+                    ),
+                    
+                    const SizedBox(height: 16),
+                    
+                    // District Dropdown (only show if state is selected)
+                    if (selectedState != null)
+                      DropdownButtonFormField<String>(
+                        value: selectedDistrict,
+                        decoration: InputDecoration(
+                          labelText: 'District',
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10.0),
+                          ),
+                        ),
+                        hint: const Text('Select District'),
+                        onChanged: (String? newValue) {
+                          setModalState(() {
+                            selectedDistrict = newValue;
+                            selectedCity = null;
+                            selectedVillage = null;
+                          });
+                        },
+                        items: districts.map<DropdownMenuItem<String>>((String value) {
+                          return DropdownMenuItem<String>(
+                            value: value,
+                            child: Text(value),
+                          );
+                        }).toList(),
+                      ),
+                    
+                    if (selectedDistrict != null) const SizedBox(height: 16),
+                    
+                    // City Dropdown (only show if district is selected)
+                    if (selectedDistrict != null)
+                      DropdownButtonFormField<String>(
+                        value: selectedCity,
+                        decoration: InputDecoration(
+                          labelText: 'City',
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10.0),
+                          ),
+                        ),
+                        hint: const Text('Select City'),
+                        onChanged: (String? newValue) {
+                          setModalState(() {
+                            selectedCity = newValue;
+                            selectedVillage = null;
+                          });
+                        },
+                        items: cities.map<DropdownMenuItem<String>>((String value) {
+                          return DropdownMenuItem<String>(
+                            value: value,
+                            child: Text(value),
+                          );
+                        }).toList(),
+                      ),
+                    
+                    if (selectedCity != null) const SizedBox(height: 16),
+                    
+                    // Village Dropdown (only show if city is selected)
+                    if (selectedCity != null)
+                      DropdownButtonFormField<String>(
+                        value: selectedVillage,
+                        decoration: InputDecoration(
+                          labelText: 'Village',
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10.0),
+                          ),
+                        ),
+                        hint: const Text('Select Village'),
+                        onChanged: (String? newValue) {
+                          setModalState(() {
+                            selectedVillage = newValue;
+                          });
+                        },
+                        items: villages.map<DropdownMenuItem<String>>((String value) {
+                          return DropdownMenuItem<String>(
+                            value: value,
+                            child: Text(value),
+                          );
+                        }).toList(),
+                      ),
+                    const SizedBox(height: 16),
+                    const Divider(),
+                    // Farmers List
+                    Expanded(
+                      child: ListView(
+                        controller: controller,
+                        children: [
+                          CheckboxListTile(
+                            title: const Text('Select All', style: TextStyle(fontWeight: FontWeight.bold)),
+                            value: filteredFarmers.isNotEmpty && 
+                                   filteredFarmers.every((farmer) => tempSelectedEmails.contains(farmer.email)),
+                            onChanged: (bool? value) {
+                              setModalState(() {
+                                if (value == true) {
+                                  tempSelectedEmails.addAll(filteredFarmers.map((f) => f.email));
+                                } else {
+                                  tempSelectedEmails.removeWhere((email) => 
+                                    filteredFarmers.any((farmer) => farmer.email == email)
+                                  );
+                                }
+                              });
+                            },
+                            controlAffinity: ListTileControlAffinity.leading,
+                          ),
+                          const Divider(),
+                          ...filteredFarmers.map((farmer) {
+                            return CheckboxListTile(
+                              title: Text(farmer.email),
+                              value: tempSelectedEmails.contains(farmer.email),
+                              onChanged: (bool? value) {
+                                setModalState(() {
+                                  if (value == true) {
+                                    tempSelectedEmails.add(farmer.email);
+                                  } else {
+                                    tempSelectedEmails.remove(farmer.email);
+                                  }
+                                });
+                              },
+                              controlAffinity: ListTileControlAffinity.leading,
+                            );
+                          }).toList(),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    ElevatedButton(
+                      style: ElevatedButton.styleFrom(minimumSize: const Size(double.infinity, 50)),
+                      onPressed: () {
+                        setState(() {
+                           _selectedEmails.clear();
+                           _selectedEmails.addAll(tempSelectedEmails);
+                        });
+                        Navigator.pop(context);
+                      },
+                      child: Text('Confirm (${tempSelectedEmails.length} Selected)'),
+                    )
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  void _sendEmail() {
+    if (_formKey.currentState!.validate() && _selectedEmails.isNotEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Sending email to ${_selectedEmails.length} recipients...')),
+      );
+      setState(() {
+        _selectedEmails.clear();
+        _subjectController.clear();
+        _messageController.clear();
+      });
+    } else if (_selectedEmails.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please select at least one recipient.')),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _subjectController.dispose();
+    _messageController.dispose();
+    _aiPromptController.dispose();
+    _scrollController.dispose();
+    super.dispose();
+  }
+  
+  // --- AI Chat Interface (Unchanged) ---
+  List<Widget> _buildAIChatInterface() {
+    return [
+      Container(
+        constraints: const BoxConstraints(minHeight: 200, maxHeight: 400),
+        decoration: BoxDecoration(
+          border: Border.all(color: Colors.grey[300]!),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Column(
+          children: [
+            Expanded(
+              child: ListView.builder(
+                controller: _scrollController,
+                padding: const EdgeInsets.all(8.0),
+                itemCount: _chatMessages.length,
+                itemBuilder: (context, index) {
+                  final message = _chatMessages[index];
+                  if (message['role'] == 'system') return const SizedBox.shrink();
+                  final isUser = message['role'] == 'user';
+                  return Align(
+                    alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
+                    child: Container(
+                      margin: const EdgeInsets.symmetric(vertical: 4.0),
+                      padding: const EdgeInsets.all(12.0),
+                      decoration: BoxDecoration(
+                        color: isUser ? Colors.green[50] : Colors.grey[100],
+                        borderRadius: BorderRadius.circular(12.0),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(message['content']),
+                          if (!isUser) const SizedBox(height: 8),
+                          if (!isUser) Align(
+                            alignment: Alignment.centerRight,
+                            child: InkWell(
+                              onTap: () {
+                                Clipboard.setData(ClipboardData(text: message['content']));
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(content: Text('Response copied to clipboard')),
+                                );
+                              },
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: const [
+                                  Icon(Icons.content_copy, size: 14, color: Colors.blue),
+                                  SizedBox(width: 4),
+                                  Text('Copy', style: TextStyle(fontSize: 12, color: Colors.blue)),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+            if (_isGeneratingEmail) const Padding(padding: EdgeInsets.all(8.0), child: CircularProgressIndicator()),
+            Container(
+              padding: const EdgeInsets.all(8.0),
+              decoration: BoxDecoration(
+                color: Colors.grey[50],
+                border: Border(top: BorderSide(color: Colors.grey[300]!)),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _aiPromptController,
+                      decoration: InputDecoration(
+                        hintText: 'Describe the email you want to write...',
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(20.0)),
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 8.0),
+                      ),
+                      onSubmitted: (_) => _generateEmail(),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.send, color: Colors.green),
+                    onPressed: _isGeneratingEmail ? null : _generateEmail,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+      const SizedBox(height: 16),
+      if (_messageController.text.isNotEmpty)
+        Text('Edit the generated email below or continue chatting with the AI.', style: TextStyle(color: Colors.grey[600], fontSize: 12)),
+      if (_messageController.text.isNotEmpty) const SizedBox(height: 16),
+    ];
+  }
+
+
+  @override
+  Widget build(BuildContext context) {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16.0),
+      child: Form(
+        key: _formKey,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Toggle Tabs (Unchanged)
+            Container(
+              decoration: BoxDecoration(
+                color: Colors.grey[100],
+                borderRadius: BorderRadius.circular(12),
+              ),
+              padding: const EdgeInsets.all(4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: GestureDetector(
+                      onTap: () => setState(() => _isAIMode = false),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        decoration: BoxDecoration(
+                          color: !_isAIMode ? Colors.white : Colors.transparent,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          'Send Email',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontWeight: !_isAIMode ? FontWeight.bold : FontWeight.normal,
+                            color: !_isAIMode ? Colors.green[800] : Colors.grey[600],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Expanded(
+                    child: GestureDetector(
+                      onTap: () => setState(() => _isAIMode = true),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        decoration: BoxDecoration(
+                          color: _isAIMode ? Colors.white : Colors.transparent,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(Icons.auto_awesome, size: 16, color: _isAIMode ? Colors.green[800] : Colors.grey[600]),
+                            const SizedBox(width: 6),
+                            Text('AI Assistant', style: TextStyle(fontWeight: _isAIMode ? FontWeight.bold : FontWeight.normal, color: _isAIMode ? Colors.green[800] : Colors.grey[600])),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 20),
+
+            if (_isAIMode) ..._buildAIChatInterface(),
+
+            if (!_isAIMode || _messageController.text.isNotEmpty) ...[
+              // --- From Field (Select Senders) ---
+              TextFormField(
+                readOnly: true,
+                onTap: _showFilterSheet,
+                decoration: InputDecoration(
+                  labelText: 'From',
+                  hintText: _selectedEmails.isEmpty ? 'Select senders' : '${_selectedEmails.length} senders selected',
+                  prefixIcon: const Icon(Icons.group_outlined, color: Colors.grey),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10.0),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+
+              // --- Chips for selected senders ---
+              if (_selectedEmails.isNotEmpty)
+                Wrap(
+                  spacing: 6.0,
+                  runSpacing: 6.0,
+                  children: _selectedEmails.map((email) => Chip(
+                    label: Text(email),
+                    onDeleted: () => setState(() => _selectedEmails.remove(email)),
+                    deleteIconColor: Colors.red[400],
+                  )).toList(),
+                ),
+
+              const SizedBox(height: 16),
+              
+              // --- To Field (Recipients) ---
+              TextFormField(
+                initialValue: '${widget.adminEmail}gov@gmail.com',
+                readOnly: true,
+                maxLines: null,
+                decoration: InputDecoration(
+                  labelText: 'To',
+                  filled: true,
+                  fillColor: Colors.grey[200],
+                  prefixIcon: const Icon(Icons.mail_outline, color: Colors.grey),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10.0),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+
+              TextFormField(
+                controller: _subjectController,
+                decoration: InputDecoration(
+                  labelText: 'Subject',
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10.0),
+                  ),
+                ),
+                validator: (value) => value == null || value.isEmpty ? 'Please enter a subject' : null,
+              ),
+              const SizedBox(height: 16),
+
+              TextFormField(
+                controller: _messageController,
+                decoration: InputDecoration(
+                  labelText: 'Message',
+                  alignLabelWithHint: true,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10.0),
+                  ),
+                ),
+                maxLines: 8,
+                validator: (value) => value == null || value.isEmpty ? 'Please enter your message' : null,
+              ),
+              const SizedBox(height: 24),
+            ],
+
+            ElevatedButton(
+              onPressed: _sendEmail,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.green[700],
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10.0),
+                ),
+              ),
+              child: const Text('Send Email', style: TextStyle(fontSize: 16, color: Colors.white)),
+            ),
+          ],
+        ),
       ),
     );
   }

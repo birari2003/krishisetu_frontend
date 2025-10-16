@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -12,7 +13,7 @@ class AuthService {
 
   static const String _usersUrl = '$_baseUrl/users';
   static const String farmersUrl = '$_baseUrl/farmers';
-  static const Duration timeoutDuration = Duration(seconds: 10);
+  static const Duration timeoutDuration = Duration(seconds: 30); // Increased from 10 to 30 seconds
 
   // Signup User
   Future<Map<String, dynamic>> signup({
@@ -378,37 +379,59 @@ class AuthService {
     }
   }
 
-  Future<Map<String, dynamic>> updateFarmerStatus(String farmerId, String status) async {
-    try {
-      print('Updating status for farmer $farmerId to $status');
-      
-      final prefs = await SharedPreferences.getInstance();
-      final token = prefs.getString('token');
-      
-      if (token == null) {
-        throw Exception('No authentication token found');
-      }
+  Future<Map<String, dynamic>> updateFarmerStatus(String farmerId, String status, {int maxRetries = 3}) async {
+    int attempt = 0;
+    const retryDelay = Duration(seconds: 2);
+    
+    while (true) {
+      try {
+        attempt++;
+        print('Updating status for farmer $farmerId to $status (Attempt $attempt)');
+        
+        final prefs = await SharedPreferences.getInstance();
+        final token = prefs.getString('token');
+        
+        if (token == null) {
+          throw Exception('No authentication token found');
+        }
 
-      final response = await http.put(
-        Uri.parse('$farmersUrl/update_status/$farmerId'),
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer $token',
-        },
-        body: jsonEncode({'status': status}),
-      ).timeout(timeoutDuration);
+        final response = await http.put(
+          Uri.parse('$farmersUrl/update_status/$farmerId'),
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $token',
+          },
+          body: jsonEncode({'status': status}),
+        ).timeout(timeoutDuration);
 
-      print('Update status response: ${response.statusCode} - ${response.body}');
-      final responseData = jsonDecode(response.body);
-      
-      if (response.statusCode == 200) {
-        return {'success': true, 'message': responseData['message']};
-      } else {
-        throw Exception(responseData['message'] ?? 'Failed to update status');
+        print('Update status response: ${response.statusCode} - ${response.body}');
+        final responseData = jsonDecode(response.body);
+        
+        if (response.statusCode == 200) {
+          return {'success': true, 'message': responseData['message']};
+        } else if (response.statusCode >= 500 && attempt < maxRetries) {
+          // If server error, retry after delay
+          await Future.delayed(retryDelay * attempt);
+          continue;
+        } else {
+          throw Exception(responseData['message'] ?? 'Failed to update status');
+        }
+      } on TimeoutException catch (_) {
+        if (attempt < maxRetries) {
+          print('Request timed out, retrying... (Attempt $attempt of $maxRetries)');
+          await Future.delayed(retryDelay * attempt);
+          continue;
+        }
+        rethrow;
+      } catch (e) {
+        if (attempt < maxRetries && e is! FormatException) {
+          print('Error occurred, retrying... (Attempt $attempt of $maxRetries): $e');
+          await Future.delayed(retryDelay * attempt);
+          continue;
+        }
+        print('Error updating farmer status: $e');
+        rethrow;
       }
-    } catch (e) {
-      print('Error updating farmer status: $e');
-      rethrow;
     }
   }
 

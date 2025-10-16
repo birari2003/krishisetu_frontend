@@ -47,6 +47,7 @@ dependencies:
 
   google_sign_in: ^6.1.6  # Latest stable version for better compatibility
   url_launcher: ^6.3.2
+  google_generative_ai: ^0.4.7
 
 dev_dependencies:
   flutter_test:
