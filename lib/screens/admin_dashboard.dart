@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:krishisetu/farmer_model.dart';
+import 'package:http/http.dart' as http;
 import 'package:krishisetu/screens/auth_screen.dart';
 import 'package:krishisetu/screens/new_auth_screen.dart';
+import 'package:krishisetu/screens/whatsapp_page.dart';
 import 'package:krishisetu/services/auth_services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 // import 'farmer_model.dart';
@@ -111,6 +113,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
       const UsersPage(),
       const FarmersPage(),
       EmailPage(adminEmail: _userEmail),
+      const WhatsAppPage(),
       const SettingsPage(),
     ];
 
@@ -213,22 +216,26 @@ class _AdminDashboardState extends State<AdminDashboard> {
         selectedItemColor: Colors.green[700],
         unselectedItemColor: Colors.grey,
         type: BottomNavigationBarType.fixed,
-        items: const [
+        items: const <BottomNavigationBarItem>[
           BottomNavigationBarItem(
-            icon: Icon(Icons.people),
-            label: "Users",
+            icon: Icon(Icons.dashboard),
+            label: 'Dashboard',
           ),
           BottomNavigationBarItem(
-            icon: Icon(Icons.agriculture),
-            label: "Farmers",
+            icon: Icon(Icons.people),
+            label: 'Farmers',
           ),
           BottomNavigationBarItem(
             icon: Icon(Icons.email),
-            label: "Email",
+            label: 'Email',
+          ),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.chat),
+            label: 'WhatsApp',
           ),
           BottomNavigationBarItem(
             icon: Icon(Icons.settings),
-            label: "Settings",
+            label: 'Settings',
           ),
         ],
       ),
@@ -1572,70 +1579,68 @@ class _EmailPageState extends State<EmailPage> {
     });
   }
 
-  // --- AI and Message Handling Methods (Unchanged) ---
+  // --- AI and Message Handling Methods ---
   Future<void> _generateEmail() async {
-    final prompt = _aiPromptController.text.trim().toLowerCase();
+    final prompt = _aiPromptController.text.trim();
     if (prompt.isEmpty) return;
 
-    setState(() {
-      _isGeneratingEmail = true;
-      _chatMessages.add({'role': 'user', 'content': prompt});
-      _aiPromptController.clear();
-    });
-
-    try {
-      // Check for disaster-related keywords
-      final disasterKeywords = ['flood', 'drought', 'cyclone', 'disaster', 'emergency', 'crisis', 'rain', 'storm'];
-      final hasDisasterKeyword = disasterKeywords.any((word) => prompt.contains(word));
-      
-      String response;
-      
-      if (hasDisasterKeyword) {
-        // Generate a professional disaster response email
-        response = '''Subject: Urgent: Disaster Relief Support for Affected Farmers
-
-Dear [Recipient's Name],
-
-I hope this message finds you well. I am writing to bring to your immediate attention the critical situation our farming community is currently facing due to [specific disaster].
-
-Key Concerns:
-- Widespread damage to crops and agricultural land
-- Immediate need for financial assistance and relief materials
-- Requirement for rehabilitation support for affected farmers
-- Urgent need for crop insurance claim processing
-
-Requested Support:
-1. Immediate deployment of relief teams to assess the damage
-2. Financial assistance for affected farmers
-3. Provision of seeds and agricultural inputs for the next planting season
-4. Temporary shelter and food supplies for displaced families
-5. Expedited processing of insurance claims
-
-We would appreciate your prompt attention to this matter and request an emergency meeting to discuss immediate relief measures. Our team is available at your earliest convenience.
-
-Please let us know how we can collaborate to support our farming community during this challenging time.
-
-Sincerely,
-[Your Name]
-[Your Position]
-[Your Contact Information]''';
-      } else {
-        // Default response for other queries
-        response = 'Thank you for your message. Could you please provide more details about your request so I can assist you better?';
-      }
-      
-      setState(() {
-        _chatMessages.add({'role': 'assistant', 'content': response});
-        _isGeneratingEmail = false;
-        _messageController.text = response; // Auto-fill the email form
-      });
-    } catch (e) {
-      setState(() {
-        _chatMessages.add({'role': 'assistant', 'content': 'Sorry, I encountered an error. Please try again.'});
-        _isGeneratingEmail = false;
-      });
-    }
+    await _sendMessageToDeepSeek(prompt);
+    _aiPromptController.clear();
   }
+
+//     try {
+//       // Check for disaster-related keywords
+//       final disasterKeywords = ['flood', 'drought', 'cyclone', 'disaster', 'emergency', 'crisis', 'rain', 'storm'];
+//       final hasDisasterKeyword = disasterKeywords.any((word) => prompt.contains(word));
+      
+//       String response;
+      
+//       if (hasDisasterKeyword) {
+//         // Generate a professional disaster response email
+//         response = '''Subject: Urgent: Disaster Relief Support for Affected Farmers
+
+// Dear [Recipient's Name],
+
+// I hope this message finds you well. I am writing to bring to your immediate attention the critical situation our farming community is currently facing due to [specific disaster].
+
+// Key Concerns:
+// - Widespread damage to crops and agricultural land
+// - Immediate need for financial assistance and relief materials
+// - Requirement for rehabilitation support for affected farmers
+// - Urgent need for crop insurance claim processing
+
+// Requested Support:
+// 1. Immediate deployment of relief teams to assess the damage
+// 2. Financial assistance for affected farmers
+// 3. Provision of seeds and agricultural inputs for the next planting season
+// 4. Temporary shelter and food supplies for displaced families
+// 5. Expedited processing of insurance claims
+
+// We would appreciate your prompt attention to this matter and request an emergency meeting to discuss immediate relief measures. Our team is available at your earliest convenience.
+
+// Please let us know how we can collaborate to support our farming community during this challenging time.
+
+// Sincerely,
+// [Your Name]
+// [Your Position]
+// [Your Contact Information]''';
+//       } else {
+//         // Default response for other queries
+//         response = 'Thank you for your message. Could you please provide more details about your request so I can assist you better?';
+//       }
+      
+//       setState(() {
+//         _chatMessages.add({'role': 'assistant', 'content': response});
+//         _isGeneratingEmail = false;
+//         _messageController.text = response; // Auto-fill the email form
+//       });
+//     } catch (e) {
+//       setState(() {
+//         _chatMessages.add({'role': 'assistant', 'content': 'Sorry, I encountered an error. Please try again.'});
+//         _isGeneratingEmail = false;
+//       });
+//     }
+//   }
 
   void _parseAndFillEmail(String emailContent) {
     final lines = emailContent.split('\n');
@@ -1965,7 +1970,52 @@ Sincerely,
     super.dispose();
   }
   
-  // --- AI Chat Interface (Unchanged) ---
+  // --- AI Chat Interface with DeepSeek API ---
+  Future<void> _sendMessageToDeepSeek(String message) async {
+    const apiKey = '37cc701d-6e56-4ced-b116-d8a482f16b7c'; // Replace with your actual API key
+    final url = Uri.parse('https://api.sambanova.ai/v1/chat/completions');
+    
+    setState(() {
+      _chatMessages.add({'role': 'user', 'content': message});
+      _isGeneratingEmail = true;
+    });
+
+    try {
+      final response = await http.post(
+        url,
+        headers: {
+          'Authorization': 'Bearer $apiKey',
+          'Content-Type': 'application/json',
+        },
+        body: jsonEncode({
+          'stream': false,
+          'model': 'DeepSeek-V3.1-Terminus',
+          'messages': [
+            {'role': 'system', 'content': 'You are a helpful assistant that helps write professional emails. Generate concise, clear email content based on the user\'s prompts.'},
+            {'role': 'user', 'content': message},
+          ],
+        }),
+      );
+
+      if (response.statusCode == 200) {
+        final responseData = jsonDecode(response.body);
+        final aiResponse = responseData['choices'][0]['message']['content'];
+        
+        setState(() {
+          _chatMessages.add({'role': 'assistant', 'content': aiResponse});
+          _isGeneratingEmail = false;
+        });
+      } else {
+        throw Exception('Failed to get response from DeepSeek API');
+      }
+    } catch (e) {
+      setState(() {
+        _chatMessages.add({'role': 'assistant', 'content': 'Sorry, I encountered an error. Please try again.'});
+        _isGeneratingEmail = false;
+      });
+    }
+  }
+
   List<Widget> _buildAIChatInterface() {
     return [
       Container(
@@ -2146,18 +2196,18 @@ Sincerely,
               const SizedBox(height: 8),
 
               // --- Chips for selected senders ---
-              if (_selectedEmails.isNotEmpty)
-                Wrap(
-                  spacing: 6.0,
-                  runSpacing: 6.0,
-                  children: _selectedEmails.map((email) => Chip(
-                    label: Text(email),
-                    onDeleted: () => setState(() => _selectedEmails.remove(email)),
-                    deleteIconColor: Colors.red[400],
-                  )).toList(),
-                ),
+              // if (_selectedEmails.isNotEmpty)
+              //   Wrap(
+              //     spacing: 6.0,
+              //     runSpacing: 6.0,
+              //     children: _selectedEmails.map((email) => Chip(
+              //       label: Text(email),
+              //       onDeleted: () => setState(() => _selectedEmails.remove(email)),
+              //       deleteIconColor: Colors.red[400],
+              //     )).toList(),
+              //   ),
 
-              const SizedBox(height: 16),
+              // const SizedBox(height: 16),
               
               // --- To Field (Recipients) ---
               TextFormField(

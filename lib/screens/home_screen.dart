@@ -10,6 +10,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/auth_services.dart';
+import '../services/google_auth_service.dart';
 
 class HomeScreen extends StatefulWidget {
   final String selectedLanguage;
@@ -25,6 +26,8 @@ class _HomeScreenState extends State<HomeScreen> {
   String _userName = '';
   String _userEmail = '';
   final AuthService _authService = AuthService();
+  final GoogleAuthService googleAuthService = GoogleAuthService();
+  final syncEmail = GoogleAuthService.syncEmail;
 
   @override
   void initState() {
@@ -55,6 +58,30 @@ class _HomeScreenState extends State<HomeScreen> {
         context,
         MaterialPageRoute(builder: (context) => const NewAuthScreen()),
       );
+    }
+  }
+
+  Future<void> _syncEmail() async {
+    try {
+      final success = await GoogleAuthService.syncEmail();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(success ? 'Opening browser for email sync...' : 'Failed to open browser'),
+            backgroundColor: success ? Colors.green : Colors.red,
+          ),
+        );
+      }
+    } catch (e) {
+      print('Error in _syncEmail: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Error: ${e.toString()}'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
     }
   }
 
@@ -207,6 +234,25 @@ class _HomeScreenState extends State<HomeScreen> {
               onTap: () {
                 // Open contact support
               },
+            ),
+
+            const SizedBox(height: 32),
+
+            // Email Button
+            Center(
+              child: ElevatedButton.icon(
+                onPressed: _syncEmail,
+                icon: const Icon(Icons.sync, size: 18),
+                label: const Text('Sync Email'),
+                style: ElevatedButton.styleFrom(
+                  foregroundColor: const Color.fromARGB(115, 19, 70, 6),
+                  backgroundColor: const Color.fromARGB(255, 255, 255, 255),
+                  side: const BorderSide(
+                      color: Color.fromARGB(115, 19, 70, 6), width: 1),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 32, vertical: 12),
+                ),
+              ),
             ),
 
             const SizedBox(height: 32),
